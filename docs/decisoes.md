@@ -140,3 +140,28 @@ pendente, pois não há reconciliador nesta etapa.
 
 **Origem.** Modelos, migrations, repositório, coletor e testes escritos do zero;
 o coletor usa o cliente e os parsers já implementados na etapa anterior.
+
+## 009 — Paginação por página e tamanho (23/12/2026)
+
+**Decisão.** As listas recebem `page` e `size` (padrão 20, máximo 100) e
+devolvem também `total`. A ordem é do mais recente para o mais antigo, com
+`id` como desempate; resultados sem data vão para o fim. Cada requisição lê
+um único snapshot (REPEATABLE READ, somente leitura), então total e
+registros aninhados concordam mesmo durante uma coleta.
+
+**Trade-off.** É simples de usar e permite saltar para qualquer página, mas
+o OFFSET fica mais caro em páginas distantes, o total exige uma segunda
+consulta e uma coleta entre duas requisições pode repetir ou pular registros.
+Cursor resolveria isso, sem salto de página nem número de páginas. Os índices
+atuais bastam para o volume esperado.
+
+## 010 — Filtros de consulta (23/12/2026)
+
+**Decisão.** `uf`, `q`, `from` e `to` se combinam com E. `q` usa ILIKE com
+`%`, `_` e `\` escapados, aproveitando o índice de trigramas. `from` e `to`
+são dias inclusivos no horário de Brasília (decisão 006), convertidos em um
+intervalo sobre `published_at`, sem função na coluna. `{id}` é o interno,
+porque o número de controle do PNCP contém `/`.
+
+**Limites.** A busca diferencia acentos. Termos com menos de três caracteres
+não se beneficiam do índice de trigramas.

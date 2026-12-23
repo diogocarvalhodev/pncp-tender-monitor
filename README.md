@@ -23,6 +23,7 @@ Para encerrar os serviços, use `docker compose down`.
 - Disponibiliza um PostgreSQL com verificação de saúde pelo Compose.
 - Coleta contratações por período, modalidade e palavra-chave.
 - Persiste contratações, itens e resultados homologados por chaves oficiais.
+- Oferece consulta somente leitura de contratações, resultados e execuções.
 - Executa análise estática, formatação e testes com versões travadas.
 
 ## Coleta local
@@ -38,13 +39,32 @@ uv run --locked python -m app.collector
 O comando consulta o PNCP e imprime as contagens da execução. No Compose,
 as migrações são aplicadas automaticamente antes de iniciar a API.
 
+## Consulta pela API
+
+A documentação interativa fica em `http://localhost:8000/docs`. Um banco
+recém-criado está vazio até a primeira coleta.
+
+```sh
+curl "http://localhost:8000/procurements?uf=RJ&q=software&from=2026-01-01&to=2026-01-31"
+curl "http://localhost:8000/procurements/1"
+curl "http://localhost:8000/awards?page=2&size=50"
+curl "http://localhost:8000/runs"
+```
+
+As listas respondem `{"items": [...], "page": 1, "size": 20, "total": 0}`,
+do mais recente para o mais antigo; `size` vai até 100. `from` e `to` são
+dias inclusivos no horário de Brasília, instantes saem em UTC e valores
+monetários saem como texto decimal. `{id}` é o identificador interno
+devolvido pela lista. Parâmetro inválido responde 422, contratação
+inexistente 404 e falha de banco 503.
+
 ## Arquitetura
 
 ```mermaid
 flowchart LR
-    Client[Cliente HTTP] --> API[FastAPI /health]
+    Client[Cliente HTTP] --> API[FastAPI]
     subgraph Compose
-        API -. depende da saúde .-> DB[(PostgreSQL)]
+        API -- somente leitura --> DB[(PostgreSQL)]
     end
 ```
 
@@ -65,7 +85,7 @@ make check
 ```
 
 O comando verifica lint, formato, tipos, cliente e parsers, migrações,
-persistência, coleta com transporte HTTP simulado e o contrato de `GET /health`.
+persistência, coleta com transporte HTTP simulado e os endpoints da API.
 Ele cria um banco de testes temporário em uma porta local livre e remove
 seus recursos ao terminar. Se a variável de ambiente `DATABASE_URL` estiver
 definida, usa o servidor indicado para criar e remover bancos isolados
@@ -74,9 +94,9 @@ Consulte `.env.example` para o formato da URL.
 
 ## Limites conhecidos
 
-Os endpoints de consulta e a validação da coleta contra o PNCP real
-serão desenvolvidos em etapas posteriores. O endpoint de saúde verifica
-a resposta da aplicação HTTP.
+A API não tem autenticação e a validação da coleta contra o PNCP real será
+feita em etapa posterior. O endpoint de saúde verifica apenas a resposta da
+aplicação HTTP, sem consultar o banco.
 
 ## Uso de IA
 
