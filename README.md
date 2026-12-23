@@ -9,7 +9,7 @@ Projeto em desenvolvimento para coletar e consultar contratações do Portal Nac
 Com Docker e Compose instalados, execute na raiz deste projeto:
 
 ```sh
-docker compose up --build -d
+docker compose up --build -d --wait
 curl http://localhost:8000/health
 ```
 
