@@ -96,6 +96,14 @@ def test_recollection(database: Engine) -> None:
         assert len(session.scalars(select(CollectionRun)).all()) == 6
 
 
+def test_zero_homologated_value_is_preserved(database: Engine) -> None:
+    outcome = run(database, results=[result(valorTotalHomologado=0)])
+    assert (outcome.status, outcome.inserted) == ("succeeded", 1)
+    with Session(database) as session:
+        award = session.scalars(select(Award)).one()
+        assert (award.kind, award.value) == ("homologado", Decimal("0"))
+
+
 def test_privacy_and_kind(database: Engine) -> None:
     run(
         database,
