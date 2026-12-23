@@ -60,16 +60,27 @@ def fetch_batch(
                 item = parse_item(raw_item, procurement.control_number)
             except ParseError as error:
                 state.errors[error.field] += 1
+                record.complete = False
                 continue
             entry = ItemBatch(item)
             record.items.append(entry)
-            for raw_award in client.get_item_results(ref.cnpj, ref.year, ref.sequence, item.number):
+            raw_awards = client.get_item_results(ref.cnpj, ref.year, ref.sequence, item.number)
+            occurrences = Counter(
+                row["sequencialResultado"]
+                for row in raw_awards
+                if type(row.get("sequencialResultado")) is int
+            )
+            for raw_award in raw_awards:
                 raw_sequence = raw_award.get("sequencialResultado")
                 sequence = (
                     raw_sequence
                     if isinstance(raw_sequence, int) and not isinstance(raw_sequence, bool)
                     else None
                 )
+                if sequence is not None and occurrences[sequence] > 1:
+                    state.errors["sequencialResultado"] += 1
+                    entry.skipped_sequences.add(sequence)
+                    continue
                 try:
                     award = parse_award(raw_award, procurement.control_number)
                     if award is not None:
@@ -110,18 +121,22 @@ def collect(engine: Engine, client: PncpClient, config: CollectionConfig) -> Col
             run.status = "partial" if run.error else "succeeded"
             run.finished_at = datetime.now(UTC)
         return run
-    except (PncpError, SQLAlchemyError) as error:
+    except BaseException as error:
         # Only controlled metadata reaches the database, never driver or HTTP payloads.
         if isinstance(error, PncpRetryExhaustedError):
             reason = f"PNCP retry exhausted after {error.attempts} attempts"
         elif isinstance(error, PncpError):
             reason = "PNCP client error"
-        else:
+        elif isinstance(error, SQLAlchemyError):
             reason = "Database error"
+        else:
+            reason = "Unexpected collection error"
         with Session(engine, expire_on_commit=False) as session, session.begin():
             run = session.get_one(CollectionRun, run_id)
             run.status = "failed"
             run.error = reason
             run.fetched = state.fetched
             run.finished_at = datetime.now(UTC)
+        if not isinstance(error, PncpError | SQLAlchemyError):
+            raise
         return run

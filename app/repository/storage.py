@@ -22,6 +22,7 @@ class ItemBatch:
 class ProcurementBatch:
     procurement: Procurement
     items: list[ItemBatch]
+    complete: bool = True
 
 
 def _upsert(
@@ -84,6 +85,15 @@ def save_batch(session: Session, batch: list[ProcurementBatch]) -> tuple[int, in
                 delete(models.Award).where(models.Award.item_id == item_id, obsolete)
             )
             changed |= bool(removed.rowcount)
+        if record.complete:
+            missing = (
+                models.Item.procurement_id == procurement_id,
+                models.Item.number.not_in(entry.item.number for entry in record.items),
+            )
+            missing_ids = select(models.Item.id).where(*missing)
+            session.execute(delete(models.Award).where(models.Award.item_id.in_(missing_ids)))
+            removed_items = session.execute(delete(models.Item).where(*missing))
+            changed |= bool(removed_items.rowcount)
         inserted += int(new)
         updated += int(not new and changed)
     return inserted, updated
