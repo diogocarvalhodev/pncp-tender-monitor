@@ -6,14 +6,14 @@
 com um ambiente reproduzível para desenvolvimento e CI.
 
 **Decisão.** Usar Python 3.12, FastAPI e Uvicorn para a API; PostgreSQL,
-SQLAlchemy 2, psycopg e Alembic para a futura persistência; httpx para o
-futuro cliente PNCP. Usar uv com versões diretas fixadas e lockfile,
+SQLAlchemy 2, psycopg e Alembic para a persistência; httpx para o
+cliente PNCP. Usar uv com versões diretas fixadas e lockfile,
 Ruff, mypy e pytest. O Compose fornece um PostgreSQL para desenvolvimento
 e testes; no CI, o banco é fornecido como serviço.
 
 **Trade-off.** O banco real aumenta o custo de inicialização dos testes,
-mas permite validar o comportamento do PostgreSQL ao implementar a
-persistência. O lockfile exige atualização deliberada de dependências.
+mas permite validar o comportamento da persistência no PostgreSQL.
+O lockfile exige atualização deliberada de dependências.
 
 **Origem.** Todos os arquivos desta etapa foram escritos do zero,
 incluindo a configuração de ferramentas e o teste HTTP.
@@ -38,7 +38,10 @@ desistir antes do que o servidor pediu.
 o lote inteiro: se mudarem, para mais ou para menos, ocorre
 `PncpPaginationError` e o lote é refeito. Página repetida, pulada ou vazia antes
 do fim, total negativo, incoerente ou diferente do recebido e corpo `null`
-também geram erro. O endpoint de itens não informa totais: o cliente lê até a
+também geram erro. Para um lote com registros, o total de páginas não pode
+superar o de registros. O número da página com dados deve ser inteiro e
+corresponder ao solicitado, e valores booleanos são rejeitados também em
+páginas vazias. O endpoint de itens não informa totais: o cliente lê até a
 primeira página vazia e falha se um número de item se repetir. Há um limite de
 páginas por consulta.
 
@@ -48,7 +51,7 @@ pela lista, e uma página vazia antes da hora encerra a leitura.
 **Trade-off.** Uma publicação feita durante a leitura invalida o lote, que
 precisa ser coletado de novo. Itens custam uma requisição a mais.
 
-## 004 — Só empresa vira fornecedor (23/12/2026)
+## 004 — Resultados homologados de pessoas jurídicas (23/12/2026)
 
 **Decisão.** Um resultado só vira `award` se for de pessoa jurídica com CNPJ
 válido (numérico ou alfanumérico) e não estiver cancelado. Nome de fornecedor
@@ -58,18 +61,18 @@ descartados. Um payload sem número do item, sequência e valor homologado não 
 um resultado (contrato ou participante) e é ignorado; se tiver algum deles e
 faltar outro obrigatório, ocorre erro.
 
+`kind` prevê `homologado` e `contratado`, mas só `homologado` é
+produzido. A API de contratos não informa a qual item o contrato se refere, e
+ligar os dois por aproximação criaria dado falso. Contrato nunca vira `award`.
+Valor homologado zero é preservado como informado pela fonte.
+
 **Limites.** Nome de pessoa sem CPF em texto livre não é detectado. Onze
 dígitos sem a pontuação de CPF só são tratados como tal se os dígitos
 verificadores baterem. Um resultado que perdesse os três campos ao mesmo tempo
-seria ignorado sem erro.
+seria ignorado sem erro. O descarte de pessoas físicas e de contratos restringe
+a cobertura dos resultados.
 
-## 005 — Só valores homologados (23/12/2026)
-
-**Decisão.** `kind` prevê `homologado` e `contratado`, mas só `homologado` é
-produzido. A API de contratos não informa a qual item o contrato se refere, e
-ligar os dois por aproximação criaria dado falso. Contrato nunca vira `award`.
-
-## 006 — Tipos e datas (23/12/2026)
+## 005 — Tipos e datas (23/12/2026)
 
 **Decisão.** Valores são `Decimal` desde a leitura do JSON. A API envia data e
 hora sem fuso; são lidas como horário de Brasília (UTC−3) e convertidas para
@@ -87,7 +90,7 @@ para busca. Nenhum dado, configuração, palavra-chave ou teste foi copiado.
 Os campos de itens e resultados foram conferidos no OpenAPI público da API de
 integração do PNCP. As fixtures são sintéticas.
 
-## 007 — Identidade e índices de consulta (23/12/2026)
+## 006 — Identidade e índices de consulta (23/12/2026)
 
 **Decisão.** As chaves naturais são o número de controle da contratação,
 o número do item dentro da contratação e a sequência do resultado dentro
@@ -103,7 +106,7 @@ imposto e os instantes usam timestamptz. Uma restrição CHECK limita kind.
 trigramas exige a extensão pg_trgm, instalada pela migration e preservada
 no downgrade por ser compartilhável com outros objetos.
 
-## 008 — Coleta atômica e registro de execução (23/12/2026)
+## 007 — Coleta atômica e registro de execução (23/12/2026)
 
 **Decisão.** O lote é buscado e interpretado em memória antes de iniciar
 a transação de escrita. ON CONFLICT atualiza pela identidade oficial e
@@ -130,7 +133,10 @@ transação após o rollback. Exceções inesperadas, inclusive interrupção pe
 teclado, registram failed com mensagem fixa e são relançadas. Datas cuja
 conversão para UTC fique fora do intervalo são erros de parsing.
 Erros armazenam apenas nomes de campos e contagens ou mensagens controladas.
-Fetched conta contratações recebidas antes do filtro. Testes criam e removem
+Fetched conta contratações recebidas antes do filtro. A palavra-chave é
+filtrada localmente; recomenda-se coletar um dia por vez, pois todas as
+contratações da modalidade no período são lidas. Itens sem descrição são
+ilegíveis e levam ao estado partial. Testes criam e removem
 bancos com nomes aleatórios,
 exigindo permissão CREATEDB no servidor de teste.
 
@@ -141,7 +147,7 @@ pendente, pois não há reconciliador nesta etapa.
 **Origem.** Modelos, migrations, repositório, coletor e testes escritos do zero;
 o coletor usa o cliente e os parsers já implementados na etapa anterior.
 
-## 009 — Paginação por página e tamanho (23/12/2026)
+## 008 — Paginação e filtros de consulta (23/12/2026)
 
 **Decisão.** As listas recebem `page` e `size` (padrão 20, máximo 100) e
 devolvem também `total`. A ordem é do mais recente para o mais antigo, com
@@ -149,20 +155,21 @@ devolvem também `total`. A ordem é do mais recente para o mais antigo, com
 um único snapshot (REPEATABLE READ, somente leitura), então total e
 registros aninhados concordam mesmo durante uma coleta.
 
+`uf`, `q`, `from` e `to` se combinam com E. `q` usa ILIKE com
+`%`, `_` e `\` escapados, forma elegível ao índice de trigramas (o plano
+escolhido pelo PostgreSQL depende dos dados e não foi medido). `from` e `to`
+são dias inclusivos no horário de Brasília (decisão 005), convertidos em um
+intervalo sobre `published_at`, sem função na coluna. `{id}` é o interno,
+porque o número de controle do PNCP contém `/`.
+
 **Trade-off.** É simples de usar e permite saltar para qualquer página, mas
 o OFFSET fica mais caro em páginas distantes, o total exige uma segunda
 consulta e uma coleta entre duas requisições pode repetir ou pular registros.
 Cursor resolveria isso, sem salto de página nem número de páginas. Os índices
 atuais bastam para o volume esperado.
 
-## 010 — Filtros de consulta (23/12/2026)
-
-**Decisão.** `uf`, `q`, `from` e `to` se combinam com E. `q` usa ILIKE com
-`%`, `_` e `\` escapados, forma elegível ao índice de trigramas (o plano
-escolhido pelo PostgreSQL depende dos dados e não foi medido). `from` e `to`
-são dias inclusivos no horário de Brasília (decisão 006), convertidos em um
-intervalo sobre `published_at`, sem função na coluna. `{id}` é o interno,
-porque o número de controle do PNCP contém `/`.
-
 **Limites.** A busca diferencia acentos. Termos com menos de três caracteres
 não se beneficiam do índice de trigramas.
+
+**Origem.** Rotas, consultas, modelos de resposta e testes da API escritos
+do zero, sobre os modelos de persistência da etapa anterior.

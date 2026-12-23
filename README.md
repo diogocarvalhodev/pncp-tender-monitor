@@ -1,106 +1,83 @@
 # pncp-tender-monitor
 
-Projeto em desenvolvimento para coletar e consultar contratações do Portal Nacional de Contratações Públicas (PNCP).
-
-<!-- Selo do CI e link da demo serão adicionados quando houver publicação. -->
+Coleta contratações do Portal Nacional de Contratações Públicas (PNCP) e disponibiliza consultas em uma API FastAPI com PostgreSQL.
 
 ## Como testar em 2 minutos
 
-Com Docker e Compose instalados, execute na raiz deste projeto:
+Com Docker e Compose instalados, na raiz do projeto:
 
 ```sh
 docker compose up --build -d --wait
 curl http://localhost:8000/health
+curl http://localhost:8000/procurements
 ```
 
-Resposta esperada: `{"status":"ok"}`.
+O Compose aplica as migrações automaticamente. A primeira construção pode levar alguns minutos. Em um banco novo, as respostas esperadas são `{"status":"ok"}` e `{"items":[],"page":1,"size":20,"total":0}`.
+Explore a API pelo [Swagger UI](http://localhost:8000/docs). No PowerShell, use `curl.exe` nos exemplos.
 
-Para encerrar os serviços, use `docker compose down`.
+### Coleta real (opcional)
 
-## O que ele faz
-
-- Expõe `GET /health` para verificar se a API responde.
-- Disponibiliza um PostgreSQL com verificação de saúde pelo Compose.
-- Coleta contratações por período, modalidade e palavra-chave.
-- Persiste contratações, itens e resultados homologados por chaves oficiais.
-- Oferece consulta somente leitura de contratações, resultados e execuções.
-- Executa análise estática, formatação e testes com versões travadas.
-
-## Coleta local
-
-Com o banco iniciado, defina as variáveis de `.env.example` no ambiente
-do terminal, ajustando a URL e o período. Execute:
+Com os serviços em execução, escolha um dia de alguns meses atrás (publicações recentes podem ainda não ter resultados homologados):
 
 ```sh
-uv run --locked alembic upgrade head
-uv run --locked python -m app.collector
+docker compose exec -e COLLECTION_START=2026-06-01 -e COLLECTION_END=2026-06-01 -e COLLECTION_MODALITY=6 -e COLLECTION_KEYWORD=software api /app/.venv/bin/python -m app.collector
 ```
 
-O comando consulta o PNCP e imprime as contagens da execução. No Compose,
-as migrações são aplicadas automaticamente antes de iniciar a API.
+A coleta roda no contêiner e imprime as contagens da execução. Recomenda-se uma janela de um dia. Na validação local, cada dia levou de 3 a 11 minutos, pois todas as contratações da modalidade no período são lidas antes do filtro por palavra-chave.
 
-## Consulta pela API
+### Consultas
 
-A documentação interativa fica em `http://localhost:8000/docs`. Um banco
-recém-criado está vazio até a primeira coleta.
+Após a coleta opcional, experimente os filtros e substitua `1` pelo `id` devolvido pela lista para consultar os detalhes.
 
 ```sh
-curl "http://localhost:8000/procurements?uf=RJ&q=software&from=2026-01-01&to=2026-01-31"
+curl "http://localhost:8000/procurements?uf=RJ&q=software&from=2026-06-01&to=2026-06-01"
 curl "http://localhost:8000/procurements/1"
-curl "http://localhost:8000/awards?page=2&size=50"
+curl "http://localhost:8000/awards?page=1&size=50"
 curl "http://localhost:8000/runs"
 ```
 
-As listas respondem `{"items": [...], "page": 1, "size": 20, "total": 0}`,
-do mais recente para o mais antigo; `size` vai até 100. `from` e `to` são
-dias inclusivos no horário de Brasília, instantes saem em UTC e valores
-monetários saem como texto decimal. `{id}` é o identificador interno
-devolvido pela lista. Parâmetro inválido responde 422, contratação
-inexistente 404 e falha de banco 503.
+As listas são paginadas (`size` até 100), datas de filtro são inclusivas no horário de Brasília e valores monetários são textos decimais.
 
-Limites: `page` de 1 a 1.000.000, `size` de 1 a 100, `q` de 1 a 200 caracteres
-sem o caractere nulo, datas até `9998-12-31` e `uf` com duas letras
-(maiúsculas ou minúsculas).
+Encerre os serviços com `docker compose down`.
+
+## O que ele faz
+
+- Coleta por período, modalidade e palavra-chave, com paginação e retry de falhas transitórias.
+- Persiste contratações, itens e resultados homologados de pessoas jurídicas, com upsert pelas chaves oficiais.
+- Registra cada execução, contagens, estado e erros sanitizados.
+- Expõe API somente leitura com filtros, paginação, detalhes e histórico de execuções.
 
 ## Arquitetura
 
 ```mermaid
 flowchart LR
-    Client[Cliente HTTP] --> API[FastAPI]
-    subgraph Compose
-        API -- somente leitura --> DB[(PostgreSQL)]
+    PNCP[API pública do PNCP]
+    subgraph Compose[Docker Compose]
+        C[Coletor CLI] -->|GET| PNCP
+        C -->|Upsert transacional| DB[(PostgreSQL)]
+        API[FastAPI] -->|Consultas| DB
     end
+    Cliente[Cliente HTTP] --> API
 ```
 
 ## Decisões e trade-offs
 
-- FastAPI para iniciar a API com uma interface HTTP pequena e tipada.
-- PostgreSQL, SQLAlchemy e Alembic para persistência relacional e migrações.
-- uv e um lockfile para reproduzir o ambiente de Python 3.12 localmente e no CI.
+- Retry limitado em GET e validação dos totais de paginação. Mudanças durante a leitura podem exigir recoletar o lote.
+- Upsert por identidade oficial em uma transação. O lote completo ocupa memória antes da escrita.
+- Consultas paginadas com snapshot por requisição. Páginas distantes têm custo crescente de `OFFSET`.
 
 Veja [docs/decisoes.md](docs/decisoes.md).
 
 ## Testes
 
-Instale Python 3.12, uv, GNU Make e Docker Compose. Na raiz do projeto:
-
-```sh
-make check
-```
-
-O comando verifica lint, formato, tipos, cliente e parsers, migrações,
-persistência, coleta com transporte HTTP simulado e os endpoints da API.
-Ele cria um banco de testes temporário em uma porta local livre e remove
-seus recursos ao terminar. Se a variável de ambiente `DATABASE_URL` estiver
-definida, usa o servidor indicado para criar e remover bancos isolados
-de teste (requer permissão CREATEDB).
-Consulte `.env.example` para o formato da URL.
+Com Python 3.12, uv, GNU Make e Docker Compose, rode `make check`. O comando verifica lint, formato, tipos e testes com PNCP simulado e PostgreSQL real, incluindo retry, paginação, privacidade, upsert e API. Cria um banco temporário de teste e remove seus recursos ao terminar. Com `DATABASE_URL` definida, usa bancos isolados no servidor indicado (requer permissão `CREATEDB`).
 
 ## Limites conhecidos
 
-A API não tem autenticação e a validação da coleta contra o PNCP real será
-feita em etapa posterior. O endpoint de saúde verifica apenas a resposta da
-aplicação HTTP, sem consultar o banco.
+- Coleta manual, sem agendamento ou checkpoint. O filtro por palavra-chave é local.
+- Itens sem descrição são pulados e a execução fica `partial`. Valores homologados iguais a zero são preservados como fornecidos pelo PNCP.
+- Apenas resultados homologados são persistidos. Nomes de pessoas em texto livre sem CPF podem escapar da sanitização.
+- API sem autenticação, voltada à execução local. `/health` verifica a aplicação HTTP.
 
 ## Uso de IA
 
