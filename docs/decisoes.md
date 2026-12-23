@@ -36,10 +36,11 @@ desistir antes do que o servidor pediu.
 
 **Decisão.** Em contratações, os totais anunciados na primeira página valem para
 o lote inteiro: se mudarem, para mais ou para menos, ocorre
-`PncpPaginationError` e o lote é refeito. Página repetida, pulada ou vazia antes
-do fim, total negativo, incoerente ou diferente do recebido e corpo `null`
-também geram erro. Para um lote com registros, o total de páginas não pode
-superar o de registros. O número da página com dados deve ser inteiro e
+`PncpPaginationError`, a coleta termina `failed` e deve ser repetida manualmente.
+Página repetida, pulada ou vazia antes do fim, total negativo, incoerente ou
+diferente do recebido e corpo `null` também geram erro. Para um lote com
+registros, o total de páginas não pode superar o de registros.
+O número da página com dados deve ser inteiro e
 corresponder ao solicitado, e valores booleanos são rejeitados também em
 páginas vazias. O endpoint de itens não informa totais: o cliente lê até a
 primeira página vazia e falha se um número de item se repetir. Há um limite de
@@ -48,8 +49,8 @@ páginas por consulta.
 **Limites.** Nos itens, um registro omitido pelo servidor não é detectável só
 pela lista, e uma página vazia antes da hora encerra a leitura.
 
-**Trade-off.** Uma publicação feita durante a leitura invalida o lote, que
-precisa ser coletado de novo. Itens custam uma requisição a mais.
+**Trade-off.** Uma publicação que altere os totais durante a leitura invalida
+o lote. Itens custam uma requisição a mais.
 
 ## 004 — Resultados homologados de pessoas jurídicas (23/12/2026)
 
@@ -57,9 +58,15 @@ precisa ser coletado de novo. Itens custam uma requisição a mais.
 válido (numérico ou alfanumérico) e não estiver cancelado. Nome de fornecedor
 com CPF descarta o registro; CPF em outros textos é substituído por
 `[removido]`, mesmo com vários espaços entre os grupos. Campos não usados são
-descartados. Um payload sem número do item, sequência e valor homologado não é
-um resultado (contrato ou participante) e é ignorado; se tiver algum deles e
-faltar outro obrigatório, ocorre erro.
+descartados. Sem os três marcadores (número do item, sequência e valor
+homologado), o parser ignora o conteúdo como contrato ou participante.
+Em resultados, `tipoPessoa` ausente ou diferente de `PJ`, `PF` e `PE` gera
+erro de parsing. `PF` e `PE` são descartados. Em resultados de `PJ`, a falta
+de outro campo obrigatório gera erro.
+
+O participante apresenta uma proposta. O vencedor tem sua proposta selecionada.
+Na homologação, a autoridade competente confirma o resultado. O contratado
+tem um contrato formalizado.
 
 `kind` prevê `homologado` e `contratado`, mas só `homologado` é
 produzido. A API de contratos não informa a qual item o contrato se refere, e
@@ -68,9 +75,9 @@ Valor homologado zero é preservado como informado pela fonte.
 
 **Limites.** Nome de pessoa sem CPF em texto livre não é detectado. Onze
 dígitos sem a pontuação de CPF só são tratados como tal se os dígitos
-verificadores baterem. Um resultado que perdesse os três campos ao mesmo tempo
-seria ignorado sem erro. O descarte de pessoas físicas e de contratos restringe
-a cobertura dos resultados.
+verificadores baterem. Se os três marcadores sumirem juntos, o resultado é
+ignorado sem aviso e pode ser apagado do banco na recoleta. O descarte de
+pessoas físicas e de contratos restringe a cobertura dos resultados.
 
 ## 005 — Tipos e datas (23/12/2026)
 
@@ -80,15 +87,6 @@ UTC. `result_date` é um dia do calendário e continua sendo `date`.
 
 **Trade-off.** Publicações anteriores a 2019, feitas em horário de verão, podem
 ficar deslocadas em uma hora.
-
-## Origem da etapa do cliente e dos parsers (23/12/2026)
-
-Base própria autorizada: o projeto anterior de automação do PNCP. Foram
-reaproveitadas apenas ideias de lógica pura, reescritas: caminhos e nomes de
-parâmetros das consultas, cálculo dos dígitos do CNPJ e normalização de texto
-para busca. Nenhum dado, configuração, palavra-chave ou teste foi copiado.
-Os campos de itens e resultados foram conferidos no OpenAPI público da API de
-integração do PNCP. As fixtures são sintéticas.
 
 ## 006 — Identidade e índices de consulta (23/12/2026)
 
@@ -127,12 +125,19 @@ possível confirmar as ausências. Se uma sequência de resultado aparecer
 mais de uma vez no mesmo item, todos os registros repetidos são erros de
 parsing e preserva-se o resultado anteriormente armazenado naquela sequência.
 
+Se a coleta cair no meio da leitura, a próxima tentativa recomeça a janela
+inteira, sem checkpoint.
+
 O registro running é confirmado em transação própria. O estado de sucesso
 ou partial é confirmado junto ao lote, e failed é registrado em outra
 transação após o rollback. Exceções inesperadas, inclusive interrupção pelo
 teclado, registram failed com mensagem fixa e são relançadas. Datas cuja
 conversão para UTC fique fora do intervalo são erros de parsing.
 Erros armazenam apenas nomes de campos e contagens ou mensagens controladas.
+Uma mudança em campo obrigatório dos parsers gera `partial` e o nome do campo
+aparece em `/runs`. Erro de formato ou paginação detectado pelo cliente gera
+`failed` com a mensagem genérica `PNCP client error`. Campo opcional renomeado
+pode virar `null` sem aviso. O limite dos três marcadores consta na decisão 004.
 Fetched conta contratações recebidas antes do filtro. A palavra-chave é
 filtrada localmente; recomenda-se coletar um dia por vez, pois todas as
 contratações da modalidade no período são lidas. Itens sem descrição são
@@ -143,6 +148,10 @@ exigindo permissão CREATEDB no servidor de teste.
 **Trade-off.** A memória cresce com o tamanho do lote. Uma interrupção
 abrupta ou indisponibilidade prolongada do banco pode deixar running
 pendente, pois não há reconciliador nesta etapa.
+
+**Proposta para produção (a implementar).** Cron diário para coletar a janela
+de um dia, com trava contra execuções sobrepostas e alertas para `partial`,
+`failed` ou `running` acima do tempo esperado.
 
 **Origem.** Modelos, migrations, repositório, coletor e testes escritos do zero;
 o coletor usa o cliente e os parsers já implementados na etapa anterior.
@@ -173,3 +182,12 @@ não se beneficiam do índice de trigramas.
 
 **Origem.** Rotas, consultas, modelos de resposta e testes da API escritos
 do zero, sobre os modelos de persistência da etapa anterior.
+
+## Origem da etapa do cliente e dos parsers (23/12/2026)
+
+Base própria autorizada: o projeto anterior de automação do PNCP. Foram
+reaproveitadas apenas ideias de lógica pura, reescritas: caminhos e nomes de
+parâmetros das consultas, cálculo dos dígitos do CNPJ e normalização de texto
+para busca. Nenhum dado, configuração, palavra-chave ou teste foi copiado.
+Os campos de itens e resultados foram conferidos no OpenAPI público da API de
+integração do PNCP. As fixtures são sintéticas.
