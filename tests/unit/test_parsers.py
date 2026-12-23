@@ -220,3 +220,19 @@ def test_spaced_cpf_is_removed_and_discards_the_award(cpf: str) -> None:
     name = f"Example Person {cpf}"
     result = payloads.result(nomeRazaoSocialFornecedor=name)
     assert parse_award(result, payloads.CONTROL_NUMBER) is None
+
+
+def test_result_without_both_identifiers_is_an_error() -> None:
+    result = payloads.result()
+    del result["numeroItem"], result["sequencialResultado"]
+    with pytest.raises(ParseError):
+        parse_award(result, payloads.CONTROL_NUMBER)
+
+
+def test_company_participant_without_result_is_not_an_award() -> None:
+    participant = {
+        "tipoPessoa": "PJ",
+        "niFornecedor": payloads.SUPPLIER_CNPJ,
+        "nomeRazaoSocialFornecedor": "Example Bidder LTDA",
+    }
+    assert parse_award(participant, payloads.CONTROL_NUMBER) is None

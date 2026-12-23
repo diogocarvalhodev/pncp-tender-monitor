@@ -15,6 +15,7 @@ Payload = Mapping[str, Any]
 # PNCP sends local Brasilia time without offset; Brazil has had no DST since 2019.
 BRASILIA = timezone(timedelta(hours=-3))
 CANCELLED_RESULT = 2
+RESULT_KEYS = {"numeroItem", "sequencialResultado", "valorTotalHomologado"}
 
 
 def parse_purchase_ref(payload: Payload) -> PurchaseRef:
@@ -55,8 +56,8 @@ def parse_award(payload: Payload, procurement_control_number: str) -> Award | No
     valid CNPJ, names carrying a CPF, and cancelled results. Contracts are never parsed
     here, because the contracts endpoint does not say which item they refer to.
     """
-    if "numeroItem" not in payload and "sequencialResultado" not in payload:
-        return None  # not an item result: a contract payload, for instance
+    if not RESULT_KEYS & payload.keys():
+        return None  # not an item result: a contract or a mere participant
     if payload.get("tipoPessoa") != "PJ":
         return None
     if payload.get("situacaoCompraItemResultadoId") == CANCELLED_RESULT:
