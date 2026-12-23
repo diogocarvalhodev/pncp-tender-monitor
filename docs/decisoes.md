@@ -158,7 +158,8 @@ atuais bastam para o volume esperado.
 ## 010 — Filtros de consulta (23/12/2026)
 
 **Decisão.** `uf`, `q`, `from` e `to` se combinam com E. `q` usa ILIKE com
-`%`, `_` e `\` escapados, aproveitando o índice de trigramas. `from` e `to`
+`%`, `_` e `\` escapados, forma elegível ao índice de trigramas (o plano
+escolhido pelo PostgreSQL depende dos dados e não foi medido). `from` e `to`
 são dias inclusivos no horário de Brasília (decisão 006), convertidos em um
 intervalo sobre `published_at`, sem função na coluna. `{id}` é o interno,
 porque o número de controle do PNCP contém `/`.

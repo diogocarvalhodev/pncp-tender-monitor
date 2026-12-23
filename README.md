@@ -58,6 +58,10 @@ monetários saem como texto decimal. `{id}` é o identificador interno
 devolvido pela lista. Parâmetro inválido responde 422, contratação
 inexistente 404 e falha de banco 503.
 
+Limites: `page` de 1 a 1.000.000, `size` de 1 a 100, `q` de 1 a 200 caracteres
+sem o caractere nulo, datas até `9998-12-31` e `uf` com duas letras
+(maiúsculas ou minúsculas).
+
 ## Arquitetura
 
 ```mermaid
