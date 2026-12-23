@@ -8,6 +8,8 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev
 RUN useradd --create-home --uid 10001 appuser
 COPY app ./app
+COPY alembic.ini ./
+COPY alembic ./alembic
 
 USER appuser
 EXPOSE 8000
