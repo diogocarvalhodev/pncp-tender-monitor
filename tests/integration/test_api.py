@@ -1,16 +1,40 @@
 import logging
+import os
 from collections.abc import Iterator
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, event
+from sqlalchemy import Engine, event, func, make_url, select, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.api.main import app
+from app.api.routes import get_session
 from app.db.models import Award, CollectionRun, Item, Procurement
+from tests.integration.conftest import migrated_database
+
+UNREACHABLE = "postgresql+psycopg://demo:hidden_word@127.0.0.1:1/pncp"
+
+
+@pytest.fixture(scope="module")
+def module_database() -> Iterator[Engine]:
+    with migrated_database() as engine:
+        yield engine
+
+
+@pytest.fixture
+def database(module_database: Engine, monkeypatch: pytest.MonkeyPatch) -> Engine:
+    """One migrated database for the module, emptied before each test."""
+    with module_database.begin() as connection:
+        connection.execute(text("TRUNCATE award, item, procurement, collection_run"))
+    url = module_database.url.render_as_string(hide_password=False)
+    monkeypatch.setenv("DATABASE_URL", url)
+    return module_database
 
 
 def procurement(number: int, **changes: Any) -> Procurement:
@@ -53,6 +77,16 @@ def award(number: int, item_id: int, **changes: Any) -> Award:
 def client(database: Engine) -> Iterator[TestClient]:
     with TestClient(app) as test_client:
         yield test_client
+
+
+def run(number: int, day: int) -> CollectionRun:
+    return CollectionRun(
+        id=number,
+        started_at=datetime(2026, 1, day, tzinfo=UTC),
+        window_start=date(2026, 1, 1),
+        window_end=date(2026, 1, 31),
+        status="running",
+    )
 
 
 def ids(client: TestClient, **params: Any) -> list[int]:
@@ -100,7 +134,7 @@ def test_dates_are_inclusive_brasilia_days(database: Engine, client: TestClient)
     moments = [
         datetime(2026, 1, 10, 2, 59, 59, tzinfo=UTC),
         datetime(2026, 1, 10, 3, tzinfo=UTC),
-        datetime(2026, 1, 11, 2, 59, 59, tzinfo=UTC),
+        datetime(2026, 1, 11, 2, 59, 59, 999999, tzinfo=UTC),
         datetime(2026, 1, 11, 3, tzinfo=UTC),
     ]
     add(database, *(procurement(n, published_at=moment) for n, moment in enumerate(moments, 1)))
@@ -132,6 +166,7 @@ def test_pagination_and_order(database: Engine, client: TestClient) -> None:
         "/procurements?uf=RIO",
         "/procurements?q=",
         "/procurements?q=%00",
+        f"/procurements?q={'x' * 201}",
         "/procurements?from=2026-13-01",
         "/procurements?to=9999-12-31",
         "/procurements?from=2026-01-02&to=2026-01-01",
@@ -142,8 +177,21 @@ def test_pagination_and_order(database: Engine, client: TestClient) -> None:
         "/runs?page=0",
     ],
 )
-def test_invalid_parameters(client: TestClient, path: str) -> None:
-    assert client.get(path).status_code == 422
+def test_invalid_parameters(monkeypatch: pytest.MonkeyPatch, path: str) -> None:
+    # Rejected before any query, so no database is needed.
+    monkeypatch.setenv("DATABASE_URL", UNREACHABLE)
+    with TestClient(app) as client:
+        assert client.get(path).status_code == 422
+
+
+def test_valid_extremes(database: Engine, client: TestClient) -> None:
+    add(database, procurement(1, object="x" * 200))
+
+    assert ids(client, q="x") == [1]
+    assert ids(client, q="x" * 200) == [1]
+    assert ids(client, page=1_000_000, size=100) == []
+    assert ids(client, to="9998-12-31") == [1]
+    assert ids(client, **{"from": "9998-12-31"}) == []
 
 
 def test_detail(database: Engine, client: TestClient) -> None:
@@ -167,36 +215,31 @@ def test_detail(database: Engine, client: TestClient) -> None:
 
 
 def test_awards_and_runs(database: Engine, client: TestClient) -> None:
-    runs = [
-        CollectionRun(
-            id=number,
-            started_at=datetime(2026, 1, number, tzinfo=UTC),
-            window_start=date(2026, 1, 1),
-            window_end=date(2026, 1, 31),
-            status="running",
-        )
-        for number in (1, 2)
-    ]
+    # Date order differs from id order, with a tie in each list.
     add(
         database,
         procurement(1),
         Item(id=1, procurement_id=1, number=7, description="example"),
         award(1, 1, result_date=None),
-        award(2, 1),
+        award(2, 1, result_date=date(2026, 3, 1)),
         award(3, 1),
-        *runs,
+        award(4, 1),
+        run(1, day=3),
+        run(2, day=1),
+        run(3, day=2),
+        run(4, day=2),
     )
 
-    awards = client.get("/awards", params={"size": 2}).json()
-    assert awards["total"] == 3
-    assert [row["id"] for row in awards["items"]] == [3, 2]
+    awards = client.get("/awards", params={"size": 3}).json()
+    assert awards["total"] == 4
+    assert [row["id"] for row in awards["items"]] == [2, 4, 3]
     assert (awards["items"][0]["procurement_id"], awards["items"][0]["item_number"]) == (1, 7)
-    last = client.get("/awards", params={"size": 2, "page": 2}).json()
+    last = client.get("/awards", params={"size": 3, "page": 2}).json()
     assert [row["id"] for row in last["items"]] == [1]
     listed = client.get("/runs").json()
-    assert listed["total"] == 2
-    assert [row["id"] for row in listed["items"]] == [2, 1]
-    assert listed["items"][0]["started_at"] == "2026-01-02T00:00:00Z"
+    assert listed["total"] == 4
+    assert [row["id"] for row in listed["items"]] == [1, 4, 3, 2]
+    assert listed["items"][0]["started_at"] == "2026-01-03T00:00:00Z"
     assert listed["items"][0]["finished_at"] is None
 
 
@@ -209,6 +252,7 @@ def test_query_count_does_not_grow_with_rows(database: Engine, client: TestClien
             Item(id=number + 100, procurement_id=1, number=number + 100, description="example"),
             award(number, number),
             award(number + 100, number + 100),
+            run(number, day=number),
         )
 
     paths = ["/procurements", "/procurements/1", "/awards", "/runs"]
@@ -221,11 +265,30 @@ def test_query_count_does_not_grow_with_rows(database: Engine, client: TestClien
     assert [queries(client, path) for path in paths] == before
 
 
+def test_session_is_a_read_only_snapshot(database: Engine, client: TestClient) -> None:
+    add(database, procurement(1))
+    sessions = get_session(SimpleNamespace(app=app))  # type: ignore[arg-type]
+    session = next(sessions)
+    count = select(func.count()).select_from(Procurement)
+    try:
+        assert session.scalar(text("SHOW transaction_read_only")) == "on"
+        assert session.scalar(count) == 1
+        add(database, procurement(2))
+        assert session.scalar(count) == 1
+        with pytest.raises(DBAPIError, match="read-only transaction"):
+            session.execute(text("DELETE FROM procurement"))
+    finally:
+        sessions.close()
+    assert ids(client) == [2, 1]
+
+
 @pytest.mark.parametrize("path", ["/procurements", "/procurements/1", "/awards", "/runs"])
 def test_database_unavailable(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, path: str
 ) -> None:
-    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://demo:hidden_word@127.0.0.1:1/pncp")
+    # A missing database fails at once; an unused port waits for the connect timeout.
+    url = make_url(os.environ["DATABASE_URL"]).set(database=f"missing_{uuid4().hex}")
+    monkeypatch.setenv("DATABASE_URL", url.render_as_string(hide_password=False))
     with caplog.at_level(logging.ERROR, logger="app.api.main"), TestClient(app) as client:
         response = client.get(path)
 
