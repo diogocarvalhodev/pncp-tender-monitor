@@ -193,6 +193,8 @@ def _decode(response: httpx.Response, endpoint: str) -> object:
         payload: object = json.loads(response.content, parse_float=Decimal)
     except ValueError:
         raise PncpResponseError(f"invalid JSON from {endpoint}") from None
+    if payload is None:  # None means 204; a literal null is a broken answer
+        raise PncpResponseError(f"null body from {endpoint}")
     return payload
 
 

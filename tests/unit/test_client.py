@@ -255,3 +255,24 @@ def test_totals_changing_between_pages_is_an_error(second: httpx.Response) -> No
 def test_incoherent_totals_are_an_error(total_pages: int, total_rows: int) -> None:
     with pytest.raises((PncpResponseError, PncpPaginationError)):
         procurements(Api(page(1, [], total_pages, total_rows)))
+
+
+def null() -> httpx.Response:
+    return httpx.Response(200, content=b"null")
+
+
+@pytest.mark.parametrize(
+    ("steps", "call"),
+    [
+        ([null()], lambda c: list(c.iter_procurements(date(2026, 1, 1), date(2026, 1, 2), 6))),
+        ([null()], lambda c: c.get_items(CNPJ, 2026, 1)),
+        ([ok([{"numeroItem": 1}]), null()], lambda c: c.get_items(CNPJ, 2026, 1)),
+        ([null()], lambda c: c.get_item_results(CNPJ, 2026, 1, 1)),
+    ],
+    ids=["procurements", "items", "items-second-page", "results"],
+)
+def test_json_null_is_not_an_empty_answer(
+    steps: list[httpx.Response], call: Callable[[PncpClient], object]
+) -> None:
+    with pytest.raises(PncpResponseError):
+        call(Api(*steps).client())
