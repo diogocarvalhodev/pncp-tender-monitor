@@ -179,7 +179,7 @@ def test_every_procurement_page_is_read() -> None:
     assert procurements(api) == ["a", "b", "c"]
 
 
-@pytest.mark.parametrize("response", [httpx.Response(204), page(1, [], 0, 0)])
+@pytest.mark.parametrize("response", [httpx.Response(204), page(1, [], 0, 0), page(1, [], 1, 0)])
 def test_empty_first_page_ends(response: httpx.Response) -> None:
     api = Api(response)
     assert procurements(api) == []
@@ -256,6 +256,32 @@ def test_totals_changing_between_pages_is_an_error(second: httpx.Response) -> No
 def test_incoherent_totals_are_an_error(total_pages: int, total_rows: int) -> None:
     with pytest.raises((PncpResponseError, PncpPaginationError)):
         procurements(Api(page(1, [], total_pages, total_rows)))
+
+
+def test_more_pages_than_rows_is_an_error() -> None:
+    api = Api(page(1, ["a"], 2, 1), page(2, [], 2, 1))
+    with pytest.raises(PncpPaginationError):
+        procurements(api)
+    assert len(api.requests) == 1
+
+
+@pytest.mark.parametrize("number", [True, 1.0, "1", None])
+def test_invalid_page_number_is_an_error(number: object) -> None:
+    response = ok(
+        {
+            "data": [{"numeroControlePNCP": "a"}],
+            "numeroPagina": number,
+            "totalPaginas": 1,
+            "totalRegistros": 1,
+        }
+    )
+    with pytest.raises(PncpPaginationError):
+        procurements(Api(response))
+
+
+def test_boolean_page_number_on_empty_page_is_an_error() -> None:
+    with pytest.raises(PncpPaginationError):
+        procurements(Api(page(True, [], 0, 0)))
 
 
 def null() -> httpx.Response:

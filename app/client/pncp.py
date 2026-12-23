@@ -228,10 +228,10 @@ def _read_page(payload: object, page: int) -> tuple[list[Row], int, int]:
     total_rows = payload.get("totalRegistros")
     if not _is_count(total_pages) or not _is_count(total_rows):
         raise PncpResponseError(f"missing or invalid totals from {PROCUREMENTS}")
-    if (total_rows > 0 and total_pages == 0) or (total_rows == 0 and total_pages > 1):
+    if (total_rows > 0 and total_pages == 0) or total_pages > max(1, total_rows):
         raise PncpPaginationError(f"incoherent totals from {PROCUREMENTS}")
     rows = _read_rows(payload.get("data"), PROCUREMENTS)
     number = payload.get("numeroPagina")
-    if rows and number != page:
+    if (number is not None and not _is_count(number)) or (rows and number != page):
         raise PncpPaginationError(f"asked for page {page} of {PROCUREMENTS}, got another one")
     return rows, total_pages, total_rows
