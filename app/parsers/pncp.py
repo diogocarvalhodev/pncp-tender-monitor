@@ -140,11 +140,11 @@ def _required_datetime(payload: Payload, key: str) -> datetime:
         raise ParseError(key)
     try:
         moment = datetime.fromisoformat(value)
-    except ValueError:
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=BRASILIA)
+        return moment.astimezone(UTC)
+    except (ValueError, OverflowError):
         raise ParseError(key) from None
-    if moment.tzinfo is None:
-        moment = moment.replace(tzinfo=BRASILIA)
-    return moment.astimezone(UTC)
 
 
 def _optional_date(payload: Payload, key: str) -> date | None:

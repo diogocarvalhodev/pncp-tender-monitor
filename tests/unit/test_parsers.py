@@ -61,6 +61,8 @@ def test_optional_procurement_fields_become_none() -> None:
         ({"objetoCompra": ""}, "objetoCompra"),
         ({"dataPublicacaoPncp": None}, "dataPublicacaoPncp"),
         ({"dataPublicacaoPncp": "yesterday"}, "dataPublicacaoPncp"),
+        ({"dataPublicacaoPncp": "9999-12-31T23:00:00"}, "dataPublicacaoPncp"),
+        ({"dataPublicacaoPncp": "0001-01-01T00:00:00+03:00"}, "dataPublicacaoPncp"),
         ({"valorTotalEstimado": "NaN"}, "valorTotalEstimado"),
         ({"valorTotalEstimado": "a lot"}, "valorTotalEstimado"),
     ],
