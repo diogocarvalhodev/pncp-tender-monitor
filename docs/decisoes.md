@@ -34,12 +34,18 @@ desistir antes do que o servidor pediu.
 
 ## 003 — Paginação que não perde dados em silêncio (23/12/2026)
 
-**Decisão.** Em contratações, página repetida, pulada ou vazia antes do fim, e
-total diferente do anunciado, geram erro. O lote deve então ser descartado. O
-endpoint de itens não informa totais: o cliente lê até a primeira página vazia
-e falha se um item se repetir. Há um limite de páginas por consulta.
+**Decisão.** Em contratações, os totais anunciados na primeira página valem para
+o lote inteiro: se mudarem, para mais ou para menos, ocorre
+`PncpPaginationError` e o lote é refeito. Página repetida, pulada ou vazia antes
+do fim, total negativo, incoerente ou diferente do recebido e corpo `null`
+também geram erro. O endpoint de itens não informa totais: o cliente lê até a
+primeira página vazia e falha se um número de item se repetir. Há um limite de
+páginas por consulta.
 
-**Trade-off.** Uma publicação feita durante a leitura pode invalidar o lote, que
+**Limites.** Nos itens, um registro omitido pelo servidor não é detectável só
+pela lista, e uma página vazia antes da hora encerra a leitura.
+
+**Trade-off.** Uma publicação feita durante a leitura invalida o lote, que
 precisa ser coletado de novo. Itens custam uma requisição a mais.
 
 ## 004 — Só empresa vira fornecedor (23/12/2026)
@@ -47,11 +53,15 @@ precisa ser coletado de novo. Itens custam uma requisição a mais.
 **Decisão.** Um resultado só vira `award` se for de pessoa jurídica com CNPJ
 válido (numérico ou alfanumérico) e não estiver cancelado. Nome de fornecedor
 com CPF descarta o registro; CPF em outros textos é substituído por
-`[removido]`. Campos não usados são descartados.
+`[removido]`, mesmo com vários espaços entre os grupos. Campos não usados são
+descartados. Um payload sem número do item, sequência e valor homologado não é
+um resultado (contrato ou participante) e é ignorado; se tiver algum deles e
+faltar outro obrigatório, ocorre erro.
 
 **Limites.** Nome de pessoa sem CPF em texto livre não é detectado. Onze
-dígitos sem pontuação só são tratados como CPF se os dígitos verificadores
-baterem.
+dígitos sem a pontuação de CPF só são tratados como tal se os dígitos
+verificadores baterem. Um resultado que perdesse os três campos ao mesmo tempo
+seria ignorado sem erro.
 
 ## 005 — Só valores homologados (23/12/2026)
 
