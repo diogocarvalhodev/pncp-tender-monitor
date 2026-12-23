@@ -109,19 +109,29 @@ no downgrade por ser compartilhável com outros objetos.
 a transação de escrita. ON CONFLICT atualiza pela identidade oficial e
 IS DISTINCT FROM evita contar mudanças inexistentes, inclusive com NULL.
 As contratações são processadas em ordem de chave para serializar escritas
-concorrentes sobre os mesmos registros. Uma alteração em qualquer item
-ou resultado conta como atualização da contratação.
+concorrentes sobre os mesmos registros. Entre coletas sobrepostas, vence a
+que grava por último, mesmo que tenha lido a origem antes.
+Uma alteração na contratação, em qualquer item ou resultado conta como
+atualização da contratação.
 
 Resultados desaparecidos, cancelados ou descartados são removidos dos
-itens recoletados. Em erro de parsing, preserva-se a sequência malformada
-já conhecida. Se a sequência for desconhecida, removem-se somente os
-descartes identificáveis, pois não é possível confirmar as ausências.
+itens recoletados. Itens ausentes e seus resultados são excluídos quando
+a lista de itens foi lida integralmente e sem erro de parsing. Se algum item
+for ilegível, preservam-se os itens ausentes. Em erro de parsing de resultado,
+preserva-se a sequência malformada já conhecida. Se a sequência for
+desconhecida, removem-se somente os descartes identificáveis, pois não é
+possível confirmar as ausências. Se uma sequência de resultado aparecer
+mais de uma vez no mesmo item, todos os registros repetidos são erros de
+parsing e preserva-se o resultado anteriormente armazenado naquela sequência.
 
 O registro running é confirmado em transação própria. O estado de sucesso
 ou partial é confirmado junto ao lote, e failed é registrado em outra
-transação após o rollback. Erros armazenam apenas nomes de campos e
-contagens ou mensagens controladas. Fetched conta contratações recebidas
-antes do filtro. Testes criam e removem bancos com nomes aleatórios,
+transação após o rollback. Exceções inesperadas, inclusive interrupção pelo
+teclado, registram failed com mensagem fixa e são relançadas. Datas cuja
+conversão para UTC fique fora do intervalo são erros de parsing.
+Erros armazenam apenas nomes de campos e contagens ou mensagens controladas.
+Fetched conta contratações recebidas antes do filtro. Testes criam e removem
+bancos com nomes aleatórios,
 exigindo permissão CREATEDB no servidor de teste.
 
 **Trade-off.** A memória cresce com o tamanho do lote. Uma interrupção
