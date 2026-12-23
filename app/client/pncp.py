@@ -7,7 +7,7 @@ from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, TypeGuard
 
 import httpx
 
@@ -90,6 +90,7 @@ class PncpClient:
             params["uf"] = uf
         url = self._config.consultation_url.rstrip("/") + PROCUREMENTS
         seen: set[str] = set()
+        announced: tuple[int, int] | None = None
         for page in range(1, self._config.max_pages + 1):
             payload = self._get(url, PROCUREMENTS, {**params, "pagina": page})
             if payload is None:
@@ -97,6 +98,9 @@ class PncpClient:
                     return
                 raise PncpPaginationError(f"page {page} of {PROCUREMENTS} is missing")
             rows, total_pages, total_rows = _read_page(payload, page)
+            announced = announced or (total_pages, total_rows)
+            if announced != (total_pages, total_rows):
+                raise PncpPaginationError(f"totals of {PROCUREMENTS} changed at page {page}")
             if not rows:
                 if page < total_pages or len(seen) < total_rows:
                     raise PncpPaginationError(f"page {page} of {PROCUREMENTS} is missing")
@@ -198,13 +202,19 @@ def _read_rows(payload: object, endpoint: str) -> list[Row]:
     return payload
 
 
+def _is_count(value: object) -> TypeGuard[int]:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
 def _read_page(payload: object, page: int) -> tuple[list[Row], int, int]:
     if not isinstance(payload, dict):
         raise PncpResponseError(f"expected an object from {PROCUREMENTS}")
     total_pages = payload.get("totalPaginas")
     total_rows = payload.get("totalRegistros")
-    if not isinstance(total_pages, int) or not isinstance(total_rows, int):
-        raise PncpResponseError(f"missing totals from {PROCUREMENTS}")
+    if not _is_count(total_pages) or not _is_count(total_rows):
+        raise PncpResponseError(f"missing or invalid totals from {PROCUREMENTS}")
+    if (total_rows > 0 and total_pages == 0) or (total_rows == 0 and total_pages > 1):
+        raise PncpPaginationError(f"incoherent totals from {PROCUREMENTS}")
     rows = _read_rows(payload.get("data"), PROCUREMENTS)
     number = payload.get("numeroPagina")
     if rows and number != page:

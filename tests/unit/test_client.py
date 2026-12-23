@@ -230,3 +230,28 @@ def test_decimal_values_are_not_rounded_through_float() -> None:
     api = Api(httpx.Response(200, content=b'[{"valorTotalHomologado": 0.10000000000000000001}]'))
     row = api.client().get_item_results(CNPJ, 2026, 1, 1)[0]
     assert row["valorTotalHomologado"] == Decimal("0.10000000000000000001")
+
+
+@pytest.mark.parametrize(
+    "second",
+    [
+        page(2, ["b"], 2, 2),
+        page(2, [], 1, 1),
+        page(2, ["b"], 4, 3),
+        page(2, ["b"], 3, 4),
+    ],
+    ids=["shrunk", "shrunk-empty", "more-pages", "more-rows"],
+)
+def test_totals_changing_between_pages_is_an_error(second: httpx.Response) -> None:
+    api = Api(page(1, ["a"], 3, 3), second, page(3, ["c"], 3, 3))
+    with pytest.raises(PncpPaginationError):
+        procurements(api)
+    assert len(api.requests) == 2
+
+
+@pytest.mark.parametrize(
+    ("total_pages", "total_rows"), [(-1, 0), (0, -1), (True, 1), (1, True), (0, 1), (2, 0)]
+)
+def test_incoherent_totals_are_an_error(total_pages: int, total_rows: int) -> None:
+    with pytest.raises((PncpResponseError, PncpPaginationError)):
+        procurements(Api(page(1, [], total_pages, total_rows)))
