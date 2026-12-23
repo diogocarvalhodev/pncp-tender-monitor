@@ -58,7 +58,10 @@ def parse_award(payload: Payload, procurement_control_number: str) -> Award | No
     """
     if not RESULT_KEYS & payload.keys():
         return None  # not an item result: a contract or a mere participant
-    if payload.get("tipoPessoa") != "PJ":
+    person_type = payload.get("tipoPessoa")
+    if person_type not in ("PJ", "PF", "PE"):
+        raise ParseError("tipoPessoa")
+    if person_type != "PJ":
         return None
     if payload.get("situacaoCompraItemResultadoId") == CANCELLED_RESULT:
         return None

@@ -112,13 +112,27 @@ def test_company_award_requires_fields(field: str) -> None:
         parse_award(payloads.result(**{field: None}), payloads.CONTROL_NUMBER)
 
 
+def test_result_without_person_type_is_an_error() -> None:
+    payload = payloads.result()
+    del payload["tipoPessoa"]
+    with pytest.raises(ParseError) as caught:
+        parse_award(payload, payloads.CONTROL_NUMBER)
+    assert caught.value.field == "tipoPessoa"
+
+
+@pytest.mark.parametrize("person_type", [None, "UNKNOWN", 1, [], {}])
+def test_result_with_invalid_person_type_is_an_error(person_type: object) -> None:
+    with pytest.raises(ParseError) as caught:
+        parse_award(payloads.result(tipoPessoa=person_type), payloads.CONTROL_NUMBER)
+    assert caught.value.field == "tipoPessoa"
+
+
 @pytest.mark.parametrize(
     "changes",
     [
         {"tipoPessoa": "PF", "niFornecedor": BARE_CPF},
         {"tipoPessoa": "PF"},
         {"tipoPessoa": "PE"},
-        {"tipoPessoa": None},
         {"niFornecedor": CPF},
         {"niFornecedor": None},
         {"niFornecedor": "11444777000162"},

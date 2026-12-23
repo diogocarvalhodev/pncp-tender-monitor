@@ -151,6 +151,22 @@ def test_partial_result_reconciliation(database: Engine) -> None:
         assert session.scalars(select(Award.sequence)).all() == [2]
 
 
+@pytest.mark.parametrize("person_type", [None, "UNKNOWN"])
+def test_invalid_person_type_preserves_existing_award(
+    database: Engine, person_type: str | None
+) -> None:
+    run(database)
+    malformed = result(tipoPessoa=person_type, valorTotalHomologado=99)
+    if person_type is None:
+        del malformed["tipoPessoa"]
+    outcome = run(database, results=[malformed])
+    assert (outcome.status, outcome.inserted, outcome.updated) == ("partial", 0, 0)
+    assert outcome.error == "1 parse errors (tipoPessoa: 1)"
+    with Session(database) as session:
+        award = session.scalars(select(Award)).one()
+        assert (award.sequence, award.value) == (1, Decimal("1234.56"))
+
+
 def test_retry_exhaustion(database: Engine) -> None:
     outcome = run(database, fail=True)
     assert (outcome.status, outcome.inserted, outcome.updated) == ("failed", 0, 0)
