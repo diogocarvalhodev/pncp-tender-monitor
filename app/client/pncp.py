@@ -26,6 +26,14 @@ ITEMS = "/v1/orgaos/{cnpj}/compras/{ano}/{sequencial}/itens"
 RESULTS = "/v1/orgaos/{cnpj}/compras/{ano}/{sequencial}/itens/{numeroItem}/resultados"
 
 
+def _is_http_url(value: str) -> bool:
+    try:
+        url = httpx.URL(value)
+    except httpx.InvalidURL:
+        return False
+    return url.scheme in ("http", "https") and bool(url.host)
+
+
 @dataclass(frozen=True)
 class ClientConfig:
     consultation_url: str = "https://pncp.gov.br/api/consulta"
@@ -33,6 +41,11 @@ class ClientConfig:
     timeout: float = 30.0
     retry: RetryPolicy = field(default_factory=RetryPolicy)
     max_pages: int = 1000
+
+    def __post_init__(self) -> None:
+        for name in ("consultation_url", "integration_url"):
+            if not _is_http_url(getattr(self, name)):
+                raise ValueError(f"{name} must be an absolute http(s) URL")
 
 
 class PncpClient:
@@ -171,7 +184,7 @@ class PncpClient:
                 response = self._http.get(url, params=params)
             except TRANSIENT_EXCEPTIONS:
                 status = None
-            except httpx.HTTPError:
+            except (httpx.HTTPError, httpx.InvalidURL):
                 # `from None`: httpx exceptions carry the full request URL.
                 raise PncpResponseError(f"request to {endpoint} failed") from None
             else:

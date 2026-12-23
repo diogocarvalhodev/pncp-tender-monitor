@@ -236,3 +236,7 @@ def test_company_participant_without_result_is_not_an_award() -> None:
         "nomeRazaoSocialFornecedor": "Example Bidder LTDA",
     }
     assert parse_award(participant, payloads.CONTROL_NUMBER) is None
+
+
+def test_award_kind_has_both_values() -> None:
+    assert {kind.value for kind in AwardKind} == {"homologado", "contratado"}

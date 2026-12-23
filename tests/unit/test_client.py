@@ -1,3 +1,4 @@
+import traceback
 from collections.abc import Callable
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -276,3 +277,59 @@ def test_json_null_is_not_an_empty_answer(
 ) -> None:
     with pytest.raises(PncpResponseError):
         call(Api(*steps).client())
+
+
+SECRET = "111.444.777-35 https://secret.test/path"
+
+
+def rendered(error: BaseException) -> str:
+    return "".join(traceback.format_exception(error))
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        httpx.UnsupportedProtocol(SECRET),
+        httpx.InvalidURL(SECRET),
+        httpx.Response(200, content=SECRET.encode()),
+    ],
+    ids=["http-error", "invalid-url", "invalid-json"],
+)
+def test_traceback_never_shows_private_values(step: Step) -> None:
+    api = Api(step)
+    with pytest.raises(PncpResponseError) as caught:
+        api.client().get_item_results(CNPJ, 2026, 1, 1)
+    text = rendered(caught.value)
+    assert "111.444" not in text and "secret.test" not in text and CNPJ not in text
+    assert len(api.requests) == 1
+
+
+@pytest.mark.parametrize("url", ["", "secret.test/api", "ftp://secret.test", "http://secret:abc"])
+@pytest.mark.parametrize("name", ["consultation_url", "integration_url"])
+def test_invalid_base_url_is_rejected_without_echo(name: str, url: str) -> None:
+    with pytest.raises(ValueError) as caught:
+        ClientConfig(**{name: url})
+    assert "secret" not in rendered(caught.value)
+
+
+def test_each_page_is_requested_in_order() -> None:
+    api = Api(page(1, ["a"], 3, 3), page(2, ["b"], 3, 3), page(3, ["c"], 3, 3))
+    assert procurements(api) == ["a", "b", "c"]
+    assert [request.url.params["pagina"] for request in api.requests] == ["1", "2", "3"]
+
+
+def test_item_pages_advance_and_repeated_identifiers_are_rejected() -> None:
+    api = Api(ok([{"numeroItem": 1}, {"numeroItem": 2}]), ok([{"numeroItem": 3}]), ok([]))
+    assert len(api.client().get_items(CNPJ, 2026, 1, page_size=2)) == 3
+    assert [request.url.params["pagina"] for request in api.requests] == ["1", "2", "3"]
+    assert {request.url.params["tamanhoPagina"] for request in api.requests} == {"2"}
+    overlapping = Api(ok([{"numeroItem": 1}, {"numeroItem": 2}]), ok([{"numeroItem": 2}]))
+    with pytest.raises(PncpPaginationError):
+        overlapping.client().get_items(CNPJ, 2026, 1, page_size=2)
+
+
+def test_retry_after_date_is_capped() -> None:
+    later = {"Retry-After": "Thu, 01 Jan 2026 13:00:00 GMT"}
+    api = Api(httpx.Response(429, headers=later), ok([]))
+    api.client().get_item_results(CNPJ, 2026, 1, 1)
+    assert api.waits == [120.0]
