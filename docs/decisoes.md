@@ -138,6 +138,8 @@ Uma mudança em campo obrigatório dos parsers gera `partial` e o nome do campo
 aparece em `/runs`. Erro de formato ou paginação detectado pelo cliente gera
 `failed` com a mensagem genérica `PNCP client error`. Campo opcional renomeado
 pode virar `null` sem aviso. O limite dos três marcadores consta na decisão 004.
+Já `niFornecedor` renomeado descarta o resultado sem aviso e pode apagar o que estava gravado. Se os campos de
+cancelamento (`situacaoCompraItemResultadoId`, `dataCancelamento`) forem renomeados, um resultado cancelado pode ser gravado como homologado.
 Fetched conta contratações recebidas antes do filtro. A palavra-chave é
 filtrada localmente; recomenda-se coletar um dia por vez, pois todas as
 contratações da modalidade no período são lidas. Itens sem descrição são
