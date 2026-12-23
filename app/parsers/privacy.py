@@ -4,11 +4,15 @@ import re
 
 REDACTED = "[removido]"
 
+_DASHES = "-‐-―−"
+# Separators may be surrounded by any amount of whitespace.
 _CPF = re.compile(
     r"(?<![0-9*])"
-    r"(?:[0-9]{3}|\*{3})[.\s]?[0-9]{3}[.\s]?[0-9]{3}\s?[-–./]?\s?(?:[0-9]{2}|\*{2})"
+    r"(?:[0-9]{3}|\*{3})[.\s]*[0-9]{3}[.\s]*[0-9]{3}"
+    rf"[{_DASHES}./\s]*(?:[0-9]{{2}}|\*{{2}})"
     r"(?![0-9*])"
 )
+_PUNCTUATED = re.compile(rf"\d{{3}}\s*\.\s*\d{{3}}\s*\.\s*\d{{3}}\s*[{_DASHES}]\s*\d{{2}}")
 
 
 def _has_valid_digits(digits: str) -> bool:
@@ -24,7 +28,7 @@ def _has_valid_digits(digits: str) -> bool:
 def _is_cpf(candidate: str) -> bool:
     # A masked or conventionally punctuated number is a CPF even with wrong check digits;
     # a bare run of 11 digits must pass them, to spare other numbers.
-    if "*" in candidate or re.fullmatch(r"\d{3}\.\d{3}\.\d{3}\s?[-–]\s?\d{2}", candidate):
+    if "*" in candidate or _PUNCTUATED.fullmatch(candidate):
         return True
     return _has_valid_digits(re.sub(r"\D", "", candidate))
 

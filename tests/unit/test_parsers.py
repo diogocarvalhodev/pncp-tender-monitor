@@ -202,3 +202,21 @@ def test_cnpj_validation(value: object, expected: str | None) -> None:
 )
 def test_keyword_filter(text: str | None, keyword: str, expected: bool) -> None:
     assert matches_keyword(text, keyword) is expected
+
+
+@pytest.mark.parametrize(
+    "cpf",
+    [
+        "111.444.777-  35",
+        "111 . 444 . 777 - 35",
+        "111  444  777  35",
+        "111.444.777  -35",
+        "123 .  456 . 789  -  00",
+        "111.444.777 — 35",
+    ],
+)
+def test_spaced_cpf_is_removed_and_discards_the_award(cpf: str) -> None:
+    assert redact_cpf(f"before {cpf} after") == "before [removido] after"
+    name = f"Example Person {cpf}"
+    result = payloads.result(nomeRazaoSocialFornecedor=name)
+    assert parse_award(result, payloads.CONTROL_NUMBER) is None
