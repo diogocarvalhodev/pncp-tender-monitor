@@ -31,6 +31,7 @@ def main() -> None:
         return
 
     project = f"pncp-check-{uuid4().hex}"
+    check_failed = False
     try:
         compose(project, "up", "-d", "--wait", "--wait-timeout", "60", "db")
         address = compose(project, "port", "db", "5432")
@@ -39,8 +40,16 @@ def main() -> None:
             f"postgresql+psycopg://demo:demo_password@127.0.0.1:{port}/pncp"
         )
         check("pytest", "-q")
+    except BaseException:
+        check_failed = True
+        raise
     finally:
-        compose(project, "down", "--volumes", "--remove-orphans")
+        try:
+            compose(project, "down", "--volumes", "--remove-orphans")
+        except BaseException as cleanup_error:
+            if not check_failed:
+                raise
+            print(f"Failed to clean up test database: {cleanup_error}", file=sys.stderr)
 
 
 if __name__ == "__main__":
