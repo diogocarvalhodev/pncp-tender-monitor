@@ -21,7 +21,22 @@ Para encerrar os serviços, use `docker compose down`.
 
 - Expõe `GET /health` para verificar se a API responde.
 - Disponibiliza um PostgreSQL com verificação de saúde pelo Compose.
+- Coleta contratações por período, modalidade e palavra-chave.
+- Persiste contratações, itens e resultados homologados por chaves oficiais.
 - Executa análise estática, formatação e testes com versões travadas.
+
+## Coleta local
+
+Com o banco iniciado, defina as variáveis de `.env.example` no ambiente
+do terminal, ajustando a URL e o período. Execute:
+
+```sh
+uv run --locked alembic upgrade head
+uv run --locked python -m app.collector
+```
+
+O comando consulta o PNCP e imprime as contagens da execução. No Compose,
+as migrações são aplicadas automaticamente antes de iniciar a API.
 
 ## Arquitetura
 
@@ -36,7 +51,7 @@ flowchart LR
 ## Decisões e trade-offs
 
 - FastAPI para iniciar a API com uma interface HTTP pequena e tipada.
-- PostgreSQL, SQLAlchemy e Alembic para preparar a persistência relacional e as futuras migrações.
+- PostgreSQL, SQLAlchemy e Alembic para persistência relacional e migrações.
 - uv e um lockfile para reproduzir o ambiente de Python 3.12 localmente e no CI.
 
 Veja [docs/decisoes.md](docs/decisoes.md).
@@ -49,17 +64,19 @@ Instale Python 3.12, uv, GNU Make e Docker Compose. Na raiz do projeto:
 make check
 ```
 
-O comando verifica lint, formato, tipos e o contrato de `GET /health`.
+O comando verifica lint, formato, tipos, cliente e parsers, migrações,
+persistência, coleta com transporte HTTP simulado e o contrato de `GET /health`.
 Ele cria um banco de testes temporário em uma porta local livre e remove
 seus recursos ao terminar. Se a variável de ambiente `DATABASE_URL` estiver
-definida, usa o banco indicado como serviço de testes.
+definida, usa o servidor indicado para criar e remover bancos isolados
+de teste (requer permissão CREATEDB).
 Consulte `.env.example` para o formato da URL.
 
 ## Limites conhecidos
 
-A coleta, o modelo relacional, as migrações e os endpoints de consulta serão
-desenvolvidos em etapas posteriores. O endpoint de saúde verifica a resposta
-da aplicação HTTP.
+Os endpoints de consulta e a validação da coleta contra o PNCP real
+serão desenvolvidos em etapas posteriores. O endpoint de saúde verifica
+a resposta da aplicação HTTP.
 
 ## Uso de IA
 

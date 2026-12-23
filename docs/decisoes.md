@@ -86,3 +86,47 @@ parâmetros das consultas, cálculo dos dígitos do CNPJ e normalização de tex
 para busca. Nenhum dado, configuração, palavra-chave ou teste foi copiado.
 Os campos de itens e resultados foram conferidos no OpenAPI público da API de
 integração do PNCP. As fixtures são sintéticas.
+
+## 007 — Identidade e índices de consulta (23/12/2026)
+
+**Decisão.** As chaves naturais são o número de controle da contratação,
+o número do item dentro da contratação e a sequência do resultado dentro
+do item. As restrições únicas sustentam o upsert PostgreSQL; as FKs garantem
+a integridade entre os registros. Valores usam Numeric sem arredondamento
+imposto e os instantes usam timestamptz. Uma restrição CHECK limita kind.
+
+- B-tree em uf: igualdade no filtro por UF.
+- B-tree em published_at: intervalos e ordenação pela publicação.
+- GIN com pg_trgm em object: busca por trecho com ILIKE.
+
+**Trade-off.** Os índices custam espaço e trabalho na escrita. O índice de
+trigramas exige a extensão pg_trgm, instalada pela migration e preservada
+no downgrade por ser compartilhável com outros objetos.
+
+## 008 — Coleta atômica e registro de execução (23/12/2026)
+
+**Decisão.** O lote é buscado e interpretado em memória antes de iniciar
+a transação de escrita. ON CONFLICT atualiza pela identidade oficial e
+IS DISTINCT FROM evita contar mudanças inexistentes, inclusive com NULL.
+As contratações são processadas em ordem de chave para serializar escritas
+concorrentes sobre os mesmos registros. Uma alteração em qualquer item
+ou resultado conta como atualização da contratação.
+
+Resultados desaparecidos, cancelados ou descartados são removidos dos
+itens recoletados. Em erro de parsing, preserva-se a sequência malformada
+já conhecida. Se a sequência for desconhecida, removem-se somente os
+descartes identificáveis, pois não é possível confirmar as ausências.
+
+O registro running é confirmado em transação própria. O estado de sucesso
+ou partial é confirmado junto ao lote, e failed é registrado em outra
+transação após o rollback. Erros armazenam apenas nomes de campos e
+contagens ou mensagens controladas. Fetched conta contratações recebidas
+antes do filtro. Testes criam e removem bancos com nomes aleatórios,
+exigindo permissão CREATEDB no servidor de teste.
+
+**Trade-off.** A memória cresce com o tamanho do lote. Uma interrupção
+abrupta ou indisponibilidade prolongada do banco pode deixar running
+pendente, pois não há reconciliador nesta etapa.
+
+**Origem.** Modelos, migrations, repositório, coletor e testes escritos do zero;
+o coletor usa o cliente e os parsers já implementados na etapa anterior.
