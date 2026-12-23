@@ -30,13 +30,13 @@ A coleta roda no contêiner e imprime as contagens da execução. Recomenda-se u
 Após a coleta opcional, experimente os filtros e substitua `1` pelo `id` devolvido pela lista para consultar os detalhes.
 
 ```sh
-curl "http://localhost:8000/procurements?uf=RJ&q=software&from=2026-06-01&to=2026-06-01"
+curl "http://localhost:8000/procurements?q=software&from=2026-06-01&to=2026-06-01"
 curl "http://localhost:8000/procurements/1"
 curl "http://localhost:8000/awards?page=1&size=50"
 curl "http://localhost:8000/runs"
 ```
 
-As listas são paginadas (`size` até 100), datas de filtro são inclusivas no horário de Brasília e valores monetários são textos decimais.
+As listas são paginadas (`size` até 100), datas de filtro são inclusivas no horário de Brasília e valores monetários são textos decimais. Além dos filtros do exemplo, `uf` (sigla do estado) também é opcional.
 
 Encerre os serviços com `docker compose down`.
 
