@@ -2,6 +2,8 @@
 
 Coleta contratações do Portal Nacional de Contratações Públicas (PNCP) e disponibiliza consultas em uma API FastAPI com PostgreSQL.
 
+[![CI](https://github.com/diogocarvalhodev/pncp-tender-monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/diogocarvalhodev/pncp-tender-monitor/actions/workflows/ci.yml)
+
 ## Como testar em 2 minutos
 
 Com Docker e Compose instalados, na raiz do projeto:
